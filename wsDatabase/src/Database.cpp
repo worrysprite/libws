@@ -1,15 +1,15 @@
 #include "ws/database/Database.h"
 #include <string.h>
-#include <stdlib.h>
-#include <iostream>
 #include <functional>
-#include <chrono>
-#include <map>
+#include <type_traits>
 
 using namespace ws::database;
 using namespace std::chrono;
+using ws::core::ByteArray;
 
-//typedef bool my_bool;
+#if defined(MYSQL_VERSION_ID) && MYSQL_VERSION_ID >= 80001
+typedef bool my_bool;
+#endif
 
 //===================== Recordset Implements ========================
 Recordset::Recordset(MYSQL_RES* res, const std::string& sql) :
@@ -81,12 +81,14 @@ Recordset& Recordset::operator>>(ByteArray& value)
 void* Recordset::getBlob(unsigned long& datasize)
 {
 	void* data = nullptr;
+	datasize = 0;
 	if (mysqlRow && fieldIndex < numFields)
 	{
 		MYSQL_FIELD* field = mysql_fetch_field_direct(mysqlRes, fieldIndex);
 		if (IS_BLOB(field->type))
 		{
-			datasize = field->max_length;
+			auto lengths = mysql_fetch_lengths(mysqlRes);
+			datasize = lengths[fieldIndex];
 			if (datasize > 0)
 			{
 				const char* szRow = mysqlRow[fieldIndex];
@@ -105,7 +107,7 @@ void* Recordset::getBlob(unsigned long& datasize)
 
 //===================== MysqlStatement Implements ========================
 
-DBStatement::DBStatement(const std::string& sql, MYSQL_STMT* mysql_stmt) :
+DBStatement::DBStatement(MYSQL_STMT* mysql_stmt, const std::string& sql) :
 	stmt(mysql_stmt), _sql(sql)
 {
 	// bind params
@@ -114,7 +116,7 @@ DBStatement::DBStatement(const std::string& sql, MYSQL_STMT* mysql_stmt) :
 	{
 		paramBind.resize(numParams);
 		memset(paramBind.data(), 0, sizeof(MYSQL_BIND) * numParams);
-		for (auto &b : paramBind)
+		for (auto& b : paramBind)
 		{
 			b.length = &b.buffer_length;
 		}
@@ -161,14 +163,20 @@ DBStatement::DBStatement(const std::string& sql, MYSQL_STMT* mysql_stmt) :
 				buffer_length = sizeof(MYSQL_TIME);
 				break;
 			default:
+				// TEXT/BLOB 的 fields[i].length 可能极大（如 LONGBLOB），限制绑定缓冲避免 OOM
 				buffer_length = fields[i].length;
+				constexpr unsigned long kMaxBindBuffer = 16ul * 1024ul * 1024ul;
+				if (buffer_length > kMaxBindBuffer)
+					buffer_length = kMaxBindBuffer;
+				if (buffer_length == 0)
+					buffer_length = 256;
 				break;
 			}
 			b.is_unsigned = (fields[i].flags & UNSIGNED_FLAG) > 0;
 			b.buffer = malloc(buffer_length);
 			b.buffer_length = buffer_length;
-			b.is_null = new bool;
-			b.length = new unsigned long;
+			b.is_null = new my_bool(false);
+			b.length = new unsigned long(0);
 		}
 		if (mysql_stmt_bind_result(stmt, resultBind.data()))
 		{
@@ -178,7 +186,7 @@ DBStatement::DBStatement(const std::string& sql, MYSQL_STMT* mysql_stmt) :
 	}
 }
 
-DBStatement::~DBStatement() 
+DBStatement::~DBStatement()
 {
 	for (auto& bind : resultBind)
 	{
@@ -195,18 +203,25 @@ DBStatement::~DBStatement()
 
 DBStatement& DBStatement::operator<<(const std::string& value)
 {
+	// 默认拷贝到 paramsBuffer，避免调用方临时字符串在 execute 前失效
+	return bindString(value.data(), value.size());
+}
+
+DBStatement& DBStatement::bindString(const char* value, size_t length)
+{
 	if (paramIndex < numParams())
 	{
 		auto& b = paramBind[paramIndex];
-		if (value.empty())
+		b.buffer_type = MYSQL_TYPE_STRING;
+		if (value && length)
 		{
-			b.buffer_type = MYSQL_TYPE_NULL;
+			auto& buffer = paramsBuffer.emplace_back(value, length);
+			b.buffer = buffer.data();
+			b.buffer_length = (unsigned long)length;
 		}
 		else
 		{
-			b.buffer_type = MYSQL_TYPE_STRING;
-			b.buffer = (void*)value.data();
-			b.buffer_length = (unsigned long)value.size();
+			b.buffer_length = 0;
 		}
 		++paramIndex;
 	}
@@ -217,22 +232,22 @@ DBStatement& DBStatement::operator<<(const std::string& value)
 	return *this;
 }
 
-DBStatement& DBStatement::bindString(const char* value, size_t length)
+DBStatement& DBStatement::operator<<(year_month_day&& value)
 {
 	if (paramIndex < numParams())
 	{
 		auto& b = paramBind[paramIndex];
-		if (value && length)
-		{
-			b.buffer_type = MYSQL_TYPE_STRING;
-			auto& buffer = paramsBuffer.emplace_back(value, length);
-			b.buffer = buffer.data();
-			b.buffer_length = (unsigned long)length;
-		}
-		else
-		{
-			b.buffer_type = MYSQL_TYPE_NULL;
-		}
+		b.buffer_type = MYSQL_TYPE_DATE;
+		auto& buffer = paramsBuffer.emplace_back(sizeof(MYSQL_TIME), '\0');
+		MYSQL_TIME* mytime = (MYSQL_TIME*)buffer.data();
+		b.buffer = buffer.data();
+		b.buffer_length = (unsigned long)buffer.size();
+
+		mytime->time_type = MYSQL_TIMESTAMP_DATE;
+		mytime->year = static_cast<int>(value.year());
+		mytime->month = static_cast<unsigned>(value.month());
+		mytime->day = static_cast<unsigned>(value.day());
+
 		++paramIndex;
 	}
 	else
@@ -244,25 +259,11 @@ DBStatement& DBStatement::bindString(const char* value, size_t length)
 
 DBStatement& DBStatement::operator<<(const ByteArray& value)
 {
-	if (paramIndex < numParams())
-	{
-		auto& b = paramBind[paramIndex];
-		if (value.size())
-		{
-			b.buffer_type = MYSQL_TYPE_BLOB;
-			b.buffer = (void*)value.data();
-			b.buffer_length = (unsigned long)value.size();
-		}
-		else
-		{
-			b.buffer_type = MYSQL_TYPE_NULL;
-		}
-		++paramIndex;
-	}
+	// 默认拷贝到 paramsBuffer，避免 ByteArray 生命周期短于 execute
+	if (value.size())
+		bindBlob(const_cast<void*>(value.data()), (unsigned long)value.size());
 	else
-	{
-		spdlog::error("mysql bind params out of range! sql={}", _sql.c_str());
-	}
+		*this << nullptr;
 	return *this;
 }
 
@@ -290,15 +291,35 @@ void DBStatement::bindBlob(void* data, unsigned long size)
 	}
 }
 
+DBStatement& DBStatement::operator<<(std::nullptr_t)
+{
+	if (paramIndex < numParams())
+	{
+		auto& b = paramBind[paramIndex];
+		b.buffer_type = MYSQL_TYPE_NULL;
+		++paramIndex;
+	}
+	else
+	{
+		spdlog::error("mysql bind params out of range! sql={}", _sql.c_str());
+	}
+	return *this;
+}
+
 bool DBStatement::execute()
 {
 	_numRows = 0;
 	_lastInsertId = 0;
+	// 复用缓存语句前释放上次 store 的结果集，否则二次执行可能失败
+	if (!resultBind.empty())
+	{
+		mysql_stmt_free_result(stmt);
+	}
 	if (!paramBind.empty())
 	{
 		if (mysql_stmt_bind_param(stmt, paramBind.data()))
 		{
-			spdlog::error("mysql bind params error");
+			spdlog::error("mysql bind params error: sql={}", _sql.c_str());
 			return false;
 		}
 	}
@@ -331,8 +352,8 @@ bool DBStatement::nextRow()
 	case MYSQL_NO_DATA:
 		return false;
 	case MYSQL_DATA_TRUNCATED:
-		spdlog::warn("mysql fetch truncated! sql={}", _sql.c_str());
-		return true;
+		spdlog::error("mysql fetch truncated! sql={}", _sql.c_str());
+		return false;
 	default:
 		spdlog::error("mysql fetch error: {}", mysql_stmt_error(stmt));
 		return false;
@@ -341,6 +362,10 @@ bool DBStatement::nextRow()
 
 void DBStatement::clear()
 {
+	if (stmt)
+	{
+		mysql_stmt_free_result(stmt);
+	}
 	memset(paramBind.data(), 0, sizeof(MYSQL_BIND) * paramBind.size());
 	for (auto& b : paramBind)
 	{
@@ -348,7 +373,7 @@ void DBStatement::clear()
 	}
 	paramsBuffer.clear();
 
-	for (auto &bind : resultBind)
+	for (auto& bind : resultBind)
 	{
 		memset(bind.buffer, 0, bind.buffer_length);
 	}
@@ -368,6 +393,33 @@ DBStatement& DBStatement::operator>>(std::string& value)
 		else
 		{
 			value.assign((char*)b.buffer, *b.length);
+		}
+		++resultIndex;
+	}
+	else
+	{
+		spdlog::error("mysql get result out of range! sql={}", _sql.c_str());
+	}
+	return *this;
+}
+
+DBStatement& DBStatement::operator>>(microseconds& value)
+{
+	if (resultIndex < numResultFields())
+	{
+		auto& b = resultBind[resultIndex];
+		if (*b.is_null)
+		{
+			value = 0us;
+		}
+		else if (b.buffer_type == MYSQL_TYPE_TIME)
+		{
+			auto mytime = (MYSQL_TIME*)b.buffer;
+			value = hours{ mytime->hour } + minutes{ mytime->minute } + seconds{ mytime->second } + microseconds{ mytime->second_part };
+			if (mytime->neg)
+			{
+				value = -value;
+			}
 		}
 		++resultIndex;
 	}
@@ -431,22 +483,21 @@ void Database::setDBConfig(const MySQLConfig& config)
 bool Database::logon()
 {
 	static std::mutex initMtx;
-	initMtx.lock();
+	std::lock_guard<std::mutex> lock(initMtx);
 	logoff();
 	mysql = mysql_init(nullptr);
-	initMtx.unlock();
 	if (!mysql)
 		return false;
 
 	//此处不能使用自动连接，因为缓存了statement，连接断开时缓存失效必须清理重连
-	if (mysql == mysql_real_connect(mysql, dbConfig.host.c_str(),
-		dbConfig.user.c_str(), dbConfig.password.c_str(),
-		dbConfig.database.c_str(), dbConfig.port, dbConfig.unixSock.c_str(),
+	if (mysql == mysql_real_connect(mysql, dbConfig.host.c_str(), dbConfig.user.c_str(),
+		dbConfig.password.c_str(), dbConfig.database.c_str(), dbConfig.port,
+		dbConfig.unixSock.empty() ? nullptr : dbConfig.unixSock.c_str(),
 		CLIENT_MULTI_STATEMENTS | CLIENT_MULTI_RESULTS))
 	{
 		mysql_set_character_set(mysql, dbConfig.characterset.c_str());
 		mysql_autocommit(mysql, dbConfig.autoCommit);
-		spdlog::info("mysql connect successful.");
+		spdlog::debug("mysql connect successful.");
 		return true;
 	}
 	spdlog::error("Failed to connect to mysql: {}", mysql_error(mysql));
@@ -480,8 +531,8 @@ DBStatement* Database::prepare(const std::string& sql)
 	auto iter = stmtCache.find(sql);
 	if (iter != stmtCache.end())
 	{
-		dbStmt = iter->second.get();
-		dbStmt->lastUseTime = std::chrono::steady_clock::now();
+		dbStmt = &iter->second;
+		dbStmt->lastUseTime = steady_clock::now();
 		dbStmt->clear();
 	}
 	else
@@ -496,22 +547,24 @@ DBStatement* Database::prepare(const std::string& sql)
 
 		if (stmtCache.size() >= dbConfig.maxStmtCache)
 		{
-			std::map<std::chrono::steady_clock::time_point, decltype(stmtCache)::iterator> sortedMap;
+			std::vector<decltype(stmtCache)::iterator> vec;
+			vec.reserve(stmtCache.size());
 			for (auto iter = stmtCache.begin(); iter != stmtCache.end(); ++iter)
 			{
-				sortedMap.emplace(iter->second->lastUseTime, iter);
+				vec.emplace_back(iter);
 			}
-			auto iter = sortedMap.begin();
+			std::sort(vec.begin(), vec.end(), [](auto a, auto b) {
+				return a->second.lastUseTime < b->second.lastUseTime;
+			});
 			for (uint32_t i = 0; i < dbConfig.maxStmtCache >> 1; ++i)
 			{
-				stmtCache.erase(iter->second);
-				++iter;
+				stmtCache.erase(vec[i]);
 			}
 		}
 
-		dbStmt = new DBStatement(sql, stmt);
-		dbStmt->lastUseTime = std::chrono::steady_clock::now();
-		stmtCache.emplace(sql, DBStatementPtr(dbStmt));
+		auto iter = stmtCache.try_emplace(sql, stmt, sql);
+		dbStmt = &iter.first->second;
+		dbStmt->lastUseTime = steady_clock::now();
 	}
 	return dbStmt;
 }
@@ -603,9 +656,9 @@ DBQueue::~DBQueue()
 	{
 		spdlog::debug("DBQueue waiting for db requests complete, remaining: {}", queueLength);
 		update();
-		std::this_thread::sleep_for(std::chrono::seconds(1));
+		std::this_thread::sleep_for(100ms);
 	}
-	for (auto &th : workerThreads)
+	for (auto& th : workerThreads)
 	{
 		th.isExit = true;
 		th.thread.join();
@@ -631,7 +684,7 @@ void DBQueue::setThread(size_t numThread)
 		//remove threads
 		while (workerThreads.size() > numThread)
 		{
-			auto &worker = workerThreads.back();
+			auto& worker = workerThreads.back();
 			//worker->thread->detach();
 			worker.isExit = true;
 			worker.thread.join();
@@ -657,8 +710,8 @@ void DBQueue::update()
 		tmpQueue.swap(finishQueue);
 	}
 	finishMtx.unlock();
-	
-	for (auto &request : tmpQueue)
+
+	for (auto& request : tmpQueue)
 	{
 		request->onFinish();
 	}
@@ -681,7 +734,7 @@ void DBQueue::DBWorkThread(const WorkerThread& worker)
 {
 	Database db;
 	db.setDBConfig(config);
-
+	
 	DBRequestPtr request;
 	while (!worker.isExit)
 	{
@@ -691,7 +744,7 @@ void DBQueue::DBWorkThread(const WorkerThread& worker)
 			continue;
 		}
 		int retries = 0;
-		while (!db.isConnected())
+		while (!worker.isExit && !db.isConnected())
 		{
 			if (retries > 0)
 			{
@@ -700,6 +753,14 @@ void DBQueue::DBWorkThread(const WorkerThread& worker)
 			}
 			db.logon();
 			++retries;
+		}
+		if (worker.isExit)
+		{
+			// 关机时把未处理请求放回队列，避免挂死在重连循环且丢失请求
+			std::lock_guard<std::mutex> lock(workMtx);
+			workQueue.push_front(request);
+			workQueueLength = workQueue.size();
+			break;
 		}
 		request->onRequest(db);
 		std::lock_guard<std::mutex> lock(finishMtx);

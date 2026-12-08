@@ -1,7 +1,9 @@
+#include <cstdlib>
 #include <functional>
 #include <iostream>
 #include <variant>
 #include <chrono>
+#include <format>
 #include "ws/database/Database.h"
 
 using namespace ws::database;
@@ -18,6 +20,7 @@ struct ItemConfig
 	uint32_t		id = 0;
 	ItemType		type = (ItemType)0;
 	std::string		name;
+	std::string		createdTime;
 };
 
 class TestQuery : public DBRequest
@@ -78,43 +81,46 @@ private:
 		{
 			db.query("DROP TABLE IF EXISTS item_config");
 			db.query("CREATE TABLE item_config(`id` int unsigned not null, `name` varchar(10) null, "
-				"`type` tinyint unsigned null, primary key(id)) default charset=utf8");
-			db.query("INSERT INTO item_config VALUES(1, '《奇门遁甲》', 1), (2, '时光流韵', 2)");
-			
+				"`type` tinyint unsigned null, created_at datetime(3) default now(3), "
+				"primary key(id)) default charset=utf8mb4");
+			db.query("INSERT INTO item_config VALUES(1, '《奇门遁甲》', 1, default), (2, '时光流韵', 2, default)");
+
 			db.query("DROP PROCEDURE IF EXISTS test_proc");
 			db.query("CREATE PROCEDURE `test_proc`() BEGIN select unix_timestamp(); END");
 			break;
 		}
 		case TestQuery::QueryType::GET_ITEM_CONFIG:
 		{
-			std::string sql{ "SELECT `name`,`type` FROM item_config WHERE id=" };
+			std::string sql{ "SELECT * FROM item_config WHERE id=" };
 			sql += std::to_string(item.id);
 			if (db.query(sql))
 			{
 				auto record = db.getLastRecord();
 				if (record && record->nextRow())
 				{
-					*record >> item.name >> item.type;
+					*record >> item.id >> item.name >> item.type >> item.createdTime;
 				}
 			}
-			auto stmt = db.prepare("SELECT `name`, `type` FROM item_config WHERE id=?");
+			auto stmt = db.prepare("SELECT * FROM item_config WHERE id=?");
 			if (stmt)
 			{
+				local_time<milliseconds> createdTime;
 				*stmt << item.id;
-				stmt->execute();
-				if (stmt->nextRow())
+				if (stmt->execute() && stmt->nextRow())
 				{
-					*stmt >> item.name >> item.type;
+					*stmt >> item.id >> item.name >> item.type >> createdTime;
+					item.createdTime = std::format("{:%F %T}", createdTime);
 				}
 			}
 			break;
 		}
 		case TestQuery::QueryType::SAVE_ITEM_CONFIG:
 		{
-			auto stmt = db.prepare("UPDATE item_config SET `name`=?, `type`=? WHERE id=?");
+			auto createdTime = floor<milliseconds>(current_zone()->to_local(system_clock::now()));
+			auto stmt = db.prepare("UPDATE item_config SET `name`=?, `type`=?, `created_at`=? WHERE id=?");
 			if (stmt)
 			{
-				*stmt << item.name << item.type << item.id;
+				*stmt << item.name << item.type << createdTime << item.id;
 				stmt->execute();
 			}
 			break;
@@ -163,17 +169,23 @@ private:
 		std::function<void()>>	callback;
 };
 
+static const char* envOr(const char* name, const char* fallback)
+{
+	const char* v = std::getenv(name);
+	return (v && v[0]) ? v : fallback;
+}
+
 bool testDatabase()
 {
 	std::cout << "====================Test Database====================" << std::endl;
 	MySQLConfig dbConfig;
-	dbConfig.host = "127.0.0.1";
-	dbConfig.port = 3306;
-	dbConfig.user = "root";
-	dbConfig.password = "";
-	dbConfig.database = "testdb";
+	dbConfig.host = envOr("LIBWS_MYSQL_HOST", "127.0.0.1");
+	dbConfig.port = static_cast<uint16_t>(std::atoi(envOr("LIBWS_MYSQL_PORT", "3306")));
+	dbConfig.user = envOr("LIBWS_MYSQL_USER", "root");
+	dbConfig.password = envOr("LIBWS_MYSQL_PASSWORD", "");
+	dbConfig.database = envOr("LIBWS_MYSQL_DATABASE", "testdb");
 #if defined(__linux__) || defined(__APPLE__)
-	dbConfig.unixSock = "/tmp/mysql.sock";
+	dbConfig.unixSock = envOr("LIBWS_MYSQL_SOCKET", "/tmp/mysql.sock");
 #endif
 
 	DBQueue queue(dbConfig);
@@ -197,7 +209,8 @@ bool testDatabase()
 	isComplete = false;
 	query = std::make_shared<TestQuery>();
 	query->getItemConfig(1, [&isComplete](const ItemConfig& item) {
-		std::cout << "get item result: id=" << item.id << ", type=" << (int)item.type << ", name=" << item.name << std::endl;
+		std::cout << "get item result: id=" << item.id << ", type=" << (int)item.type <<
+			", name=" << item.name << ", createdTime=" << item.createdTime << std::endl;
 		isComplete = true;
 	});
 	queue.addRequest(query);
@@ -209,7 +222,7 @@ bool testDatabase()
 
 	//save item
 	isComplete = false;
-	ItemConfig data{1, ItemType::EQUIP, "妖邪必败"};
+	ItemConfig data{ 1, ItemType::EQUIP, "妖邪必败" };
 	query = std::make_shared<TestQuery>();
 	query->saveItemConfig(data, [&isComplete]() {
 		std::cout << "save item complete" << std::endl;

@@ -1,22 +1,25 @@
-#include "ws/core/Utils.h"
+#include <spdlog/spdlog.h>
 #include <thread>
-#include <format>
+#include "ws/core/Utils.h"
+
 #ifdef _WIN32
 #include <Windows.h>
 #include <DbgHelp.h>
 #pragma comment(lib, "DbgHelp")
-#elif defined(__linux__) || defined(__linux) || defined(linux) || defined(__gnu_linux__)
+#elif defined(__linux__)
 #include <unistd.h>
 #include <stdio.h>
 #include <fcntl.h>
 #include <execinfo.h>
 #include <cxxabi.h>
 #include <dlfcn.h>
+#include <fstream>
+#include <string>
 #endif
 
 namespace ws::core
 {
-#if defined(__linux__) || defined(__linux) || defined(linux) || defined(__gnu_linux__)
+#ifdef __linux__
 	bool createPidfile(const char* pidfile)
 	{
 		if (!pidfile) {
@@ -100,7 +103,7 @@ namespace ws::core
 		SymSetOptions(SymGetOptions() | SYMOPT_LOAD_LINES);
 
 		result.resize(numFrames + 1);
-		result[0] = std::format("Thread {:#x}", std::hash<std::thread::id>{}(std::this_thread::get_id()));
+		result[0] = fmt::format("Thread {:#x}", std::hash<std::thread::id>{}(std::this_thread::get_id()));
 		std::string format{ "[{:<" };
 		format += std::to_string(getNumDigitsOfDemical(numFrames));
 		format += "}] {:#016x} in {} at {}:{}";
@@ -115,9 +118,9 @@ namespace ws::core
 				line.FileName = (char*)"??";
 				line.LineNumber = 0;
 			}
-			result[i + 1] = std::vformat(format, std::make_format_args(i, symbol->Address, symbol->Name, line.FileName, line.LineNumber));
+			result[i + 1] = fmt::format(fmt::runtime(format), i, symbol->Address, symbol->Name, line.FileName, line.LineNumber);
 		}
-#elif defined(__linux__) || defined(__linux) || defined(linux) || defined(__gnu_linux__)
+#elif defined(__linux__)
 		// must compile with -rdynamic
 		// 获取栈中各层调用函数地址
 		int numFrames = backtrace(stack, MAX_STACK);
@@ -125,7 +128,7 @@ namespace ws::core
 
 		//获取堆栈符号信息
 		Dl_info info;
-		result.push_back(std::format("Thread {:#x}", std::hash<std::thread::id>{}(std::this_thread::get_id())));
+		result.push_back(fmt::format("Thread {:#x}", std::hash<std::thread::id>{}(std::this_thread::get_id())));
 		std::string format{ "[{:<" };
 		format += std::to_string(getNumDigitsOfDemical(numFrames));
 		format += "}] {:#016x} in {} at {}";
@@ -135,7 +138,7 @@ namespace ws::core
 			{
 				if (auto demangled = abi::__cxa_demangle(info.dli_sname, nullptr, nullptr, nullptr))
 				{
-					result.push_back(std::vformat(format, std::make_format_args(i - skip, (uint64_t)stack[i], demangled, info.dli_fname)));
+					result.push_back(fmt::format(fmt::runtime(format), i - skip, (uint64_t)stack[i], demangled, info.dli_fname));
 					free(demangled);
 					continue;
 				}
@@ -145,9 +148,37 @@ namespace ws::core
 				info.dli_sname = "??";
 			if (!info.dli_fname)
 				info.dli_fname = "??";
-			result.push_back(std::vformat(format, std::make_format_args(i - skip, (uint64_t)stack[i], info.dli_sname, info.dli_fname)));
+			result.push_back(fmt::format(fmt::runtime(format), i - skip, (uint64_t)stack[i], info.dli_sname, info.dli_fname));
 		}
 #endif
 		return result;
+	}
+
+	std::string getMachineRawId()
+	{
+		std::string id;
+#ifdef _WIN32
+		HKEY hKey;
+		if (RegOpenKeyExA(HKEY_LOCAL_MACHINE, "SOFTWARE\\Microsoft\\Cryptography", 0, KEY_READ | KEY_WOW64_64KEY, &hKey) == ERROR_SUCCESS) {
+			char buffer[256] = { 0 };
+			DWORD dwSize = sizeof(buffer);
+			if (RegQueryValueExA(hKey, "MachineGuid", NULL, NULL, (LPBYTE)buffer, &dwSize) == ERROR_SUCCESS) {
+				id = buffer;
+			}
+			RegCloseKey(hKey);
+		}
+#elif __linux__
+		std::ifstream file("/etc/machine-id");
+		if (!file.is_open()) file.open("/var/lib/dbus/machine-id");
+		if (file.is_open()) {
+			std::getline(file, id);
+		}
+#elif __APPLE__
+		// macOS 简化处理：可以用 hostname 替代或调用 gethostuuid
+		char buffer[256];
+		gethostname(buffer, sizeof(buffer));
+		id = buffer;
+#endif
+		return id;
 	}
 }
