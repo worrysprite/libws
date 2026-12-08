@@ -871,11 +871,16 @@ void ServerSocket::writeFromBuffer(Client& client, uint32_t limitLength)
 		available = limitLength;
     }
     ssize_t length = send(client.socket, bytes.readerPointer(), available, 0);
-    if (length < 0 || length != limitLength)
+    if (length <= 0)
     {
-        spdlog::error("send data error!");
+        if (length < 0 && errno != EWOULDBLOCK && errno != EAGAIN)
+        {
+            spdlog::error("send data error: {}", strerror(errno));
+            client.isClosing = true;
+        }
+        return;
     }
-    bytes.cutHead(available);
+    bytes.cutHead(static_cast<size_t>(length));
     if (!bytes.readAvailable())
     {
         struct kevent evt;

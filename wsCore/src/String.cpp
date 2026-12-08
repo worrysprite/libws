@@ -3,13 +3,13 @@
 #include <sstream>
 #include <algorithm>
 #include <vector>
-#include <format>
 #include <chrono>
+#include <spdlog/fmt/fmt.h>
 #include "ws/core/String.h"
 #include "ws/core/Math.h"
 #ifdef _WIN32
 #include <combaseapi.h>
-#elif defined(__linux__)
+#elif defined(__linux__) || defined(__APPLE__)
 #include <uuid/uuid.h>
 #endif
 
@@ -299,18 +299,20 @@ namespace ws::core::String
 		GUID guid;
 		if (S_OK == CoCreateGuid(&guid))
 		{
-			return std::format(
+			return fmt::format(
 				"{:08x}-{:04x}-{:04x}-{:02x}{:02x}-{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}",
 				guid.Data1, guid.Data2, guid.Data3, guid.Data4[0], guid.Data4[1], guid.Data4[2],
 				guid.Data4[3], guid.Data4[4], guid.Data4[5], guid.Data4[6], guid.Data4[7]);
 		}
 		return std::string();
-#elif defined(__linux__)
-		char   buf[64] = { 0 };
+#elif defined(__linux__) || defined(__APPLE__)
+		char buf[64] = { 0 };
 		uuid_t uuid;
 		uuid_generate(uuid);
 		uuid_unparse(uuid, buf);
 		return std::string(buf);
+#else
+		return std::string();
 #endif
 	}
 }

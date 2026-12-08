@@ -416,6 +416,10 @@ DBStatement& DBStatement::operator>>(microseconds& value)
 		{
 			auto mytime = (MYSQL_TIME*)b.buffer;
 			value = hours{ mytime->hour } + minutes{ mytime->minute } + seconds{ mytime->second } + microseconds{ mytime->second_part };
+			if (mytime->neg)
+			{
+				value = -value;
+			}
 		}
 		++resultIndex;
 	}

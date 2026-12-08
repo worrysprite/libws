@@ -13,7 +13,8 @@ target_link_libraries(${PROJECT_NAME}
 
 if (UNIX AND NOT APPLE)
 	find_library(LIBWS_UUID_LIBRARY NAMES uuid)
-	if (LIBWS_UUID_LIBRARY)
-		target_link_libraries(${PROJECT_NAME} PUBLIC ${LIBWS_UUID_LIBRARY})
+	if (NOT LIBWS_UUID_LIBRARY)
+		message(FATAL_ERROR "未找到 libuuid，请安装 uuid-dev / libuuid-devel")
 	endif ()
+	target_link_libraries(${PROJECT_NAME} PUBLIC ${LIBWS_UUID_LIBRARY})
 endif ()
