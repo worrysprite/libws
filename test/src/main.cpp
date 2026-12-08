@@ -1,5 +1,5 @@
 // Catch2 入口由 Catch2::Catch2WithMain 提供。
-// 本文件将既有 bool test*() 包装为 TEST_CASE，便于增量迁移（Step 1）。
+// P0（ByteArray/RingBuffer/String/Event）已迁到 test/unit/；此处保留其余 legacy 包装。
 #include <catch2/catch_test_macros.hpp>
 #include <cstdlib>
 #include <spdlog/spdlog.h>
@@ -8,16 +8,12 @@
 #endif
 
 extern bool testSignal();
-extern bool testEvent();
-extern bool testByteArray();
 extern bool testMath();
 extern bool testTimeTool();
 extern bool testAStar();
 extern bool testEnum();
 extern bool testTypeCheck();
 extern bool testDatabase();
-extern bool testString();
-extern bool testRingBuffer();
 extern bool testSonyflake();
 #if defined(__linux__) || defined(__linux) || defined(linux) || defined(__gnu_linux__)
 extern bool testPidfile();
@@ -42,7 +38,7 @@ struct TestHarnessInit
 #if _WIN32
 		SetConsoleOutputCP(CP_UTF8);
 #endif
-		spdlog::set_level(spdlog::level::debug);
+		spdlog::set_level(spdlog::level::warn);
 		spdlog::set_pattern("[%Y/%m/%d %H:%M:%S.%e] %^[%l] %v%$");
 	}
 };
@@ -51,39 +47,19 @@ const TestHarnessInit kTestHarnessInit;
 
 } // namespace
 
-TEST_CASE("legacy signal", "[core][legacy]")
+TEST_CASE("legacy signal", "[demo][legacy]")
 {
 	REQUIRE(testSignal());
 }
 
-TEST_CASE("legacy event", "[core][legacy]")
-{
-	REQUIRE(testEvent());
-}
-
-TEST_CASE("legacy bytearray", "[core][legacy]")
-{
-	REQUIRE(testByteArray());
-}
-
-TEST_CASE("legacy math", "[core][legacy]")
+TEST_CASE("legacy math", "[demo][legacy]")
 {
 	REQUIRE(testMath());
 }
 
-TEST_CASE("legacy timetool", "[core][legacy]")
+TEST_CASE("legacy timetool", "[demo][legacy]")
 {
 	REQUIRE(testTimeTool());
-}
-
-TEST_CASE("legacy string", "[core][legacy]")
-{
-	REQUIRE(testString());
-}
-
-TEST_CASE("legacy ringbuffer", "[core][legacy]")
-{
-	REQUIRE(testRingBuffer());
 }
 
 TEST_CASE("legacy enum", "[core][legacy]")
@@ -96,12 +72,12 @@ TEST_CASE("legacy typecheck", "[core][legacy]")
 	REQUIRE(testTypeCheck());
 }
 
-TEST_CASE("legacy astar", "[core][legacy]")
+TEST_CASE("legacy astar", "[demo][legacy]")
 {
 	REQUIRE(testAStar());
 }
 
-TEST_CASE("legacy sonyflake", "[core][legacy]")
+TEST_CASE("legacy sonyflake", "[demo][legacy]")
 {
 	REQUIRE(testSonyflake());
 }

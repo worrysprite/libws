@@ -2,13 +2,17 @@ project(libws_tests)
 
 find_package(Catch2 3 CONFIG REQUIRED)
 
-# 显式源列表（替代 AUX_SOURCE_DIRECTORY）；legacy Test*.cpp 与 Catch 包装并存
+# 显式源列表（替代 AUX_SOURCE_DIRECTORY）；legacy Test*.cpp 与 Catch unit 并存
 set(libws_test_sources
 	src/TestCore.cpp
 	src/TestDatabase.cpp
 	src/TestNetwork.cpp
 	src/main.cpp
 	unit/smoke.cpp
+	unit/test_bytearray.cpp
+	unit/test_ringbuffer.cpp
+	unit/test_string.cpp
+	unit/test_event.cpp
 )
 
 add_executable(${PROJECT_NAME} ${libws_test_sources})
