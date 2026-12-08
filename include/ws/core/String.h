@@ -1,5 +1,7 @@
 #pragma once
+#include <cstdint>
 #include <string>
+#include <string_view>
 #include <time.h>
 #include <string.h>
 #include <sstream>
@@ -174,7 +176,7 @@ namespace ws::core::String
 	 * 封装openssl计算md5，适合小量的数据
 	 * 返回md5结果的十六进制字符串
 	 */
-	std::string md5(const void* input, size_t length);
+	std::string md5(const void* input, size_t length, bool hex = true);
 
 	/**
 	 * 二进制转十六进制字符串
@@ -188,6 +190,13 @@ namespace ws::core::String
 
 	//生成随机字符串，length指定长度，chars指定取值内容，未指定则使用大小写字母和数字
 	std::string random(uint16_t length, const char* chars = nullptr);
+
+	std::string_view ltrim(std::string_view sv);
+	std::string_view rtrim(std::string_view sv);
+	inline std::string_view trim(std::string_view sv)
+	{
+		return ltrim(rtrim(sv));
+	}
 
 	//生成UUID字符串，格式为：35F58795-FAE6-4012-8FDC-756A2EDE2697
 	std::string generateUUID();

@@ -1,16 +1,20 @@
-#include <openssl/md5.h>
+#include <openssl/evp.h>
 #include <ctype.h>
 #include <sstream>
+#include <algorithm>
 #include <vector>
 #include <format>
 #include <chrono>
-#include <iomanip>
 #include "ws/core/String.h"
 #include "ws/core/Math.h"
 #ifdef _WIN32
 #include <combaseapi.h>
 #elif defined(__linux__)
 #include <uuid/uuid.h>
+#endif
+
+#ifdef __linux__	//gcc 11.5暂不支持current_zone等标准库函数
+#include <iomanip>
 #endif
 
 using namespace std::chrono;
@@ -96,7 +100,7 @@ namespace ws::core::String
 	{
 		for (auto c : str)
 		{
-			if (!isprint(c))
+			if (!isprint(static_cast<unsigned char>(c)))
 			{
 				return false;
 			}
@@ -109,15 +113,8 @@ namespace ws::core::String
 		if (time.empty())
 			return 0;
 
-#ifdef _WIN32
-		std::stringstream ss(time);
-		local_seconds tp;
-		ss >> std::chrono::parse(format, tp);
-		if (ss.fail())
-			return 0;
-
-		return current_zone()->to_sys(tp).time_since_epoch().count();
-#elif defined(__linux__) || defined(__unix__)
+#ifdef __linux__	//gcc 11.5暂不支持current_zone等标准库函数
+#include <iomanip>
 		tm datetime{};
 		std::stringstream ss(time);
 		ss >> std::get_time(&datetime, format);
@@ -125,6 +122,14 @@ namespace ws::core::String
 			return 0;
 
 		return mktime(&datetime);
+#else
+		std::stringstream ss(time);
+		local_seconds tp;
+		ss >> std::chrono::parse(format, tp);
+		if (ss.fail())
+			return 0;
+
+		return current_zone()->to_sys(tp).time_since_epoch().count();
 #endif
 	}
 
@@ -150,8 +155,7 @@ namespace ws::core::String
 		tm date = { 0 };
 #ifdef _WIN32
 		localtime_s(&date, &time);
-#elif defined(__linux__) || defined(__linux) || defined(linux) || defined(__gnu_linux__) || \
-defined(__unix__) || defined(__unix) || defined(unix) || (defined(__APPLE__) && defined(__MACH__))
+#elif defined(__unix__) || defined(__linux__) || defined(__APPLE__)
 		localtime_r(&time, &date);
 #endif
 		char buff[30] = { 0 };
@@ -159,15 +163,22 @@ defined(__unix__) || defined(__unix) || defined(unix) || (defined(__APPLE__) && 
 		return std::string(buff);
 	}
 
-	std::string md5(const void* input, size_t length)
+	std::string md5(const void* input, size_t length, bool hex)
 	{
 		if (!length)
 		{
 			return std::string();
 		}
-		unsigned char digest[MD5_DIGEST_LENGTH] = { 0 };
-		MD5(static_cast<const unsigned char*>(input), length, digest);
-		return bin2Hex(static_cast<const uint8_t*>(digest), MD5_DIGEST_LENGTH);
+		unsigned char digest[16] = { 0 };
+		auto ctx = EVP_MD_CTX_new();
+		EVP_DigestInit_ex(ctx, EVP_md5(), nullptr);
+		EVP_DigestUpdate(ctx, input, length);
+		EVP_DigestFinal_ex(ctx, digest, nullptr);
+		EVP_MD_CTX_free(ctx);
+		if (hex) {
+			return bin2Hex(static_cast<const uint8_t*>(digest), sizeof(digest));
+		}
+		return std::string(reinterpret_cast<const char*>(digest), sizeof(digest));
 	}
 
 	static const char HEX_DIGIT[] = "0123456789ABCDEF";
@@ -213,29 +224,35 @@ defined(__unix__) || defined(__unix) || defined(unix) || (defined(__APPLE__) && 
 		return result;
 	}
 
-	char hex2char(const char& input)
+	int hex2char(unsigned char input)
 	{
-		if (isdigit(input))
+		if (input >= '0' && input <= '9')
 			return input - '0';
-		if (iswxdigit(input))
-			return isupper(input) ? input - 'A' + 10 : input - 'a' + 10;
-		return 0;
+		if (input >= 'A' && input <= 'F')
+			return input - 'A' + 10;
+		if (input >= 'a' && input <= 'f')
+			return input - 'a' + 10;
+		return -1;
 	}
 
 	std::string URLDecode(const char* input, size_t length)
 	{
 		std::string result;
+		result.reserve(length);
 		for (size_t i = 0; i < length; i++)
 		{
-			if (input[i] == '%')
+			if (input[i] == '%' && i + 2 < length)
 			{
-				result += (hex2char(input[i + 1]) << 4) | hex2char(input[i + 2]);
-				i += 2;
+				const int hi = hex2char(static_cast<unsigned char>(input[i + 1]));
+				const int lo = hex2char(static_cast<unsigned char>(input[i + 2]));
+				if (hi >= 0 && lo >= 0)
+				{
+					result += static_cast<char>((hi << 4) | lo);
+					i += 2;
+					continue;
+				}
 			}
-			else
-			{
-				result += input[i];
-			}
+			result += input[i];
 		}
 		return result;
 	}
@@ -258,6 +275,22 @@ defined(__unix__) || defined(__unix) || defined(unix) || (defined(__APPLE__) && 
 			result[i] = chars[Math::random(maxLen)];
 		}
 		return result;
+	}
+
+	std::string_view ltrim(std::string_view sv)
+	{
+		sv.remove_prefix(std::min(sv.find_first_not_of(" \n\r\t\f\v"), sv.size()));
+		return sv;
+	}
+
+	std::string_view rtrim(std::string_view sv)
+	{
+		auto last = sv.find_last_not_of(" \n\r\t\f\v");
+		if (last != std::string_view::npos)
+		{
+			sv.remove_suffix(sv.size() - last - 1);
+		}
+		return sv;
 	}
 
 	std::string generateUUID()
