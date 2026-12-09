@@ -1,5 +1,5 @@
 // Catch2 入口由 Catch2::Catch2WithMain 提供。
-// P0（ByteArray/RingBuffer/String/Event）已迁到 test/unit/；此处保留其余 legacy 包装。
+// P0 unit 在 test/unit/；net/db 契约在 test/integration/；此处仅保留演示向 legacy。
 #include <catch2/catch_test_macros.hpp>
 #include <cstdlib>
 #include <spdlog/spdlog.h>
@@ -19,8 +19,6 @@ extern bool testSonyflake();
 extern bool testPidfile();
 #endif
 extern bool testTimer();
-extern bool testServerSocket();
-extern bool testClientSocket();
 
 namespace
 {
@@ -88,16 +86,6 @@ TEST_CASE("legacy pidfile", "[core][legacy]")
 	REQUIRE(testPidfile());
 }
 #endif
-
-TEST_CASE("legacy server socket stub", "[net][legacy]")
-{
-	REQUIRE(testServerSocket());
-}
-
-TEST_CASE("legacy client socket stub", "[net][legacy]")
-{
-	REQUIRE(testClientSocket());
-}
 
 TEST_CASE("legacy timer", "[timer][legacy][slow]")
 {

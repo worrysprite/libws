@@ -4,15 +4,11 @@
 #include <spdlog/spdlog.h>
 #include "ws/core/Signal.h"
 #include "ws/core/Sonyflake.h"
-#include "ws/core/Event.h"
-#include "ws/core/ByteArray.h"
 #include "ws/core/Utils.h"
 #include "ws/core/Math.h"
 #include "ws/core/AStar.h"
 #include "ws/core/TimeTool.h"
 #include "ws/core/Timer.h"
-#include "ws/core/String.h"
-#include "ws/core/RingBuffer.h"
 
 using namespace ws::core;
 
@@ -40,12 +36,6 @@ bool testSignal()
 	return true;
 }
 
-// 断言已迁至 test/unit/test_event.cpp；保留符号供迁移期兼容
-bool testEvent()
-{
-	return true;
-}
-
 #pragma pack(push, 1)
 struct TestStruct
 {
@@ -69,11 +59,9 @@ struct TestStruct
 };
 #pragma pack(pop)
 
-// 断言已迁至 test/unit/test_bytearray.cpp；TestStruct 仍供编译期字段大小检查
-bool testByteArray()
+namespace
 {
-	(void)sizeof(TestStruct);
-	return true;
+const size_t kTestStructFieldCheck = TestStruct{}.size();
 }
 
 bool testMath()
@@ -288,18 +276,6 @@ bool testTimer()
 		timer.update();
 		std::this_thread::sleep_for(1ms);
 	}
-	return true;
-}
-
-// 断言已迁至 test/unit/test_string.cpp
-bool testString()
-{
-	return true;
-}
-
-// 断言已迁至 test/unit/test_ringbuffer.cpp
-bool testRingBuffer()
-{
 	return true;
 }
 

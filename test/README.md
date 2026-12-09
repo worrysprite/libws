@@ -1,11 +1,16 @@
 # libws 测试
 
-Catch2 + CTest。默认只跑 `[core]`（无本机 MySQL / 无长跑 Timer）。
+Catch2 + CTest。默认只跑 `[core]`（无本机 MySQL / 无长跑 Timer / 不强制环回）。
 
-P0 真断言在 `test/unit/`（ByteArray / RingBuffer / String / Event）。其余演示向用例标 `[demo]`，不进默认闸门；DB / Net / Timer 仍为可选标签。
+| 目录 | 内容 |
+| --- | --- |
+| `unit/` | P0 真断言（ByteArray / RingBuffer / String / Event）+ smoke |
+| `integration/` | `[net]` 环回、`[db]` 契约（默认 SKIP / CTest DISABLED） |
+| `fixtures/` | DB schema 片段 |
+| `src/` | legacy 演示包装（`[demo]` / `[legacy]`） |
 
 ```bash
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug -G Ninja
 cmake --build build
 ctest --test-dir build --output-on-failure
 # 等价：./build/bin/libws_tests "[core]"
