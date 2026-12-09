@@ -1,9 +1,9 @@
-PROJECT(wsNetwork)
+project(wsNetwork)
 
-AUX_SOURCE_DIRECTORY(${PROJECT_SOURCE_DIR}/src wsNetwork_src)
-ADD_LIBRARY(${PROJECT_NAME} ${wsNetwork_src})
+aux_source_directory(${PROJECT_SOURCE_DIR}/src wsNetwork_src)
+add_library(${PROJECT_NAME} ${wsNetwork_src})
 
-TARGET_LINK_LIBRARIES(${PROJECT_NAME}
+target_link_libraries(${PROJECT_NAME}
 	PUBLIC
 		wsCore
 		spdlog::spdlog

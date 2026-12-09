@@ -7,6 +7,10 @@
 
 namespace ws::core::TimeTool
 {
+	constexpr uint64_t TIME_OF_HOUR = 60 * 60 * 1000;
+	constexpr uint64_t TIME_OF_DAY = 24 * TIME_OF_HOUR;
+	constexpr uint64_t TIME_OF_WEEK = TIME_OF_DAY * 7;
+
 	template<typename T>
 	struct is_duration : std::false_type {};
 	template<typename Rep, typename Period>

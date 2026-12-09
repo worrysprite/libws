@@ -1,9 +1,9 @@
-PROJECT(wsDatabase)
+project(wsDatabase)
 
-AUX_SOURCE_DIRECTORY(${PROJECT_SOURCE_DIR}/src wsdatabase_src)
-ADD_LIBRARY(${PROJECT_NAME} ${wsdatabase_src})
+aux_source_directory(${PROJECT_SOURCE_DIR}/src wsdatabase_src)
+add_library(${PROJECT_NAME} ${wsdatabase_src})
 
-TARGET_LINK_LIBRARIES(${PROJECT_NAME}
+target_link_libraries(${PROJECT_NAME}
 	PUBLIC
 		wsCore
 		${LIBWS_MYSQL_TARGET}

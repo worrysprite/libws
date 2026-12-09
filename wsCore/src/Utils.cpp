@@ -1,4 +1,5 @@
 #include <spdlog/spdlog.h>
+#include <thread>
 #include "ws/core/Utils.h"
 
 #ifdef _WIN32

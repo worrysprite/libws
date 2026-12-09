@@ -1,9 +1,17 @@
 #include <openssl/evp.h>
 #include <ctype.h>
 #include <sstream>
+#include <algorithm>
+#include <vector>
 #include <chrono>
+#include <spdlog/fmt/fmt.h>
 #include "ws/core/String.h"
 #include "ws/core/Math.h"
+#ifdef _WIN32
+#include <combaseapi.h>
+#elif defined(__linux__) || defined(__APPLE__)
+#include <uuid/uuid.h>
+#endif
 
 #ifdef __linux__	//gcc 11.5暂不支持current_zone等标准库函数
 #include <iomanip>
@@ -55,6 +63,18 @@ namespace ws::core::String
 		}
 	}
 
+	void toLowercase(std::string& str)
+	{
+		std::transform(str.begin(), str.end(), str.begin(), (int (*)(int))tolower);
+	}
+
+	std::string toLowercase(std::string_view src)
+	{
+		std::string output(src);
+		std::transform(src.begin(), src.end(), output.begin(), (int (*)(int))tolower);
+		return output;
+	}
+
 	void toUppercase(char* str)
 	{
 		while (*str != '\0')
@@ -64,15 +84,26 @@ namespace ws::core::String
 		}
 	}
 
-	bool isPrintableString(const char* str)
+	void toUppercase(std::string& str)
 	{
-		while (*str != '\0')
+		std::transform(str.begin(), str.end(), str.begin(), (int (*)(int))toupper);
+	}
+
+	std::string toUppercase(std::string_view src)
+	{
+		std::string output(src);
+		std::transform(src.begin(), src.end(), output.begin(), (int (*)(int))toupper);
+		return output;
+	}
+
+	bool isPrintableString(std::string_view str)
+	{
+		for (auto c : str)
 		{
-			if (!isprint(*str))
+			if (!isprint(static_cast<unsigned char>(c)))
 			{
 				return false;
 			}
-			++str;
 		}
 		return true;
 	}
@@ -260,5 +291,28 @@ namespace ws::core::String
 			sv.remove_suffix(sv.size() - last - 1);
 		}
 		return sv;
+	}
+
+	std::string generateUUID()
+	{
+#ifdef _WIN32
+		GUID guid;
+		if (S_OK == CoCreateGuid(&guid))
+		{
+			return fmt::format(
+				"{:08x}-{:04x}-{:04x}-{:02x}{:02x}-{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}",
+				guid.Data1, guid.Data2, guid.Data3, guid.Data4[0], guid.Data4[1], guid.Data4[2],
+				guid.Data4[3], guid.Data4[4], guid.Data4[5], guid.Data4[6], guid.Data4[7]);
+		}
+		return std::string();
+#elif defined(__linux__) || defined(__APPLE__)
+		char buf[64] = { 0 };
+		uuid_t uuid;
+		uuid_generate(uuid);
+		uuid_unparse(uuid, buf);
+		return std::string(buf);
+#else
+		return std::string();
+#endif
 	}
 }
