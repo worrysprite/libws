@@ -1,6 +1,7 @@
-#include <assert.h>
+// Catch2 入口由 Catch2::Catch2WithMain 提供。
+// 本文件将既有 bool test*() 包装为 TEST_CASE，便于增量迁移（Step 1）。
+#include <catch2/catch_test_macros.hpp>
 #include <cstdlib>
-#include <iostream>
 #include <spdlog/spdlog.h>
 #if _WIN32
 #include <Windows.h>
@@ -17,7 +18,6 @@ extern bool testTypeCheck();
 extern bool testDatabase();
 extern bool testString();
 extern bool testRingBuffer();
-extern bool testCallstack();
 extern bool testSonyflake();
 #if defined(__linux__) || defined(__linux) || defined(linux) || defined(__gnu_linux__)
 extern bool testPidfile();
@@ -26,55 +26,113 @@ extern bool testTimer();
 extern bool testServerSocket();
 extern bool testClientSocket();
 
-static bool envTruthy(const char* name)
+namespace
+{
+
+bool envTruthy(const char* name)
 {
 	const char* v = std::getenv(name);
 	return v && v[0] && !(v[0] == '0' && v[1] == '\0');
 }
 
-int main()
+struct TestHarnessInit
 {
-#if _WIN32
-	SetConsoleOutputCP(CP_UTF8);
-#endif
-	spdlog::set_level(spdlog::level::debug);
-	spdlog::set_pattern("[%Y/%m/%d %H:%M:%S.%e] %^[%l] %v%$");
-
-	bool ok = true;
-	ok = testSignal() && ok;
-	ok = testEvent() && ok;
-	ok = testByteArray() && ok;
-	ok = testMath() && ok;
-	ok = testTimeTool() && ok;
-	ok = testString() && ok;
-	ok = testRingBuffer() && ok;
-	ok = testEnum() && ok;
-	ok = testTypeCheck() && ok;
-	ok = testAStar() && ok;
-	ok = testSonyflake() && ok;
-	ok = testServerSocket() && ok;
-	ok = testClientSocket() && ok;
-#if defined(__linux__) || defined(__linux) || defined(linux) || defined(__gnu_linux__)
-	ok = testPidfile() && ok;
-#endif
-
-	// 耗时较长的 Timer 默认跳过；设置 LIBWS_RUN_TIMER_TEST=1 启用
-	if (envTruthy("LIBWS_RUN_TIMER_TEST"))
-		ok = testTimer() && ok;
-	else
-		std::cout << "skip testTimer (set LIBWS_RUN_TIMER_TEST=1 to enable)" << std::endl;
-
-	// DB 需要本机 MySQL；默认跳过，设 LIBWS_RUN_DB_TEST=1 启用（可用 LIBWS_MYSQL_* 覆盖连接）
-	if (envTruthy("LIBWS_RUN_DB_TEST"))
-		ok = testDatabase() && ok;
-	else
-		std::cout << "skip testDatabase (set LIBWS_RUN_DB_TEST=1 to enable)" << std::endl;
-
-	if (ok)
+	TestHarnessInit()
 	{
-		std::cout << "all tests passed!" << std::endl;
-		return 0;
+#if _WIN32
+		SetConsoleOutputCP(CP_UTF8);
+#endif
+		spdlog::set_level(spdlog::level::debug);
+		spdlog::set_pattern("[%Y/%m/%d %H:%M:%S.%e] %^[%l] %v%$");
 	}
-	std::cout << "some tests failed!" << std::endl;
-	return 1;
+};
+
+const TestHarnessInit kTestHarnessInit;
+
+} // namespace
+
+TEST_CASE("legacy signal", "[core][legacy]")
+{
+	REQUIRE(testSignal());
+}
+
+TEST_CASE("legacy event", "[core][legacy]")
+{
+	REQUIRE(testEvent());
+}
+
+TEST_CASE("legacy bytearray", "[core][legacy]")
+{
+	REQUIRE(testByteArray());
+}
+
+TEST_CASE("legacy math", "[core][legacy]")
+{
+	REQUIRE(testMath());
+}
+
+TEST_CASE("legacy timetool", "[core][legacy]")
+{
+	REQUIRE(testTimeTool());
+}
+
+TEST_CASE("legacy string", "[core][legacy]")
+{
+	REQUIRE(testString());
+}
+
+TEST_CASE("legacy ringbuffer", "[core][legacy]")
+{
+	REQUIRE(testRingBuffer());
+}
+
+TEST_CASE("legacy enum", "[core][legacy]")
+{
+	REQUIRE(testEnum());
+}
+
+TEST_CASE("legacy typecheck", "[core][legacy]")
+{
+	REQUIRE(testTypeCheck());
+}
+
+TEST_CASE("legacy astar", "[core][legacy]")
+{
+	REQUIRE(testAStar());
+}
+
+TEST_CASE("legacy sonyflake", "[core][legacy]")
+{
+	REQUIRE(testSonyflake());
+}
+
+#if defined(__linux__) || defined(__linux) || defined(linux) || defined(__gnu_linux__)
+TEST_CASE("legacy pidfile", "[core][legacy]")
+{
+	REQUIRE(testPidfile());
+}
+#endif
+
+TEST_CASE("legacy server socket stub", "[net][legacy]")
+{
+	REQUIRE(testServerSocket());
+}
+
+TEST_CASE("legacy client socket stub", "[net][legacy]")
+{
+	REQUIRE(testClientSocket());
+}
+
+TEST_CASE("legacy timer", "[timer][legacy][slow]")
+{
+	if (!envTruthy("LIBWS_RUN_TIMER_TEST"))
+		SKIP("set LIBWS_RUN_TIMER_TEST=1 to enable");
+	REQUIRE(testTimer());
+}
+
+TEST_CASE("legacy database", "[db][legacy]")
+{
+	if (!envTruthy("LIBWS_RUN_DB_TEST"))
+		SKIP("set LIBWS_RUN_DB_TEST=1 to enable (LIBWS_MYSQL_* for connection)");
+	REQUIRE(testDatabase());
 }
