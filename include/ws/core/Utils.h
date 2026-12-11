@@ -372,12 +372,30 @@ namespace ws::core
 
 	//通用解包vector和list
 	template<typename VType, template<typename...>typename Container, typename...Args>
-	void unpackContainer(const ByteArray& packet, Container<VType, Args...>& container)
+	void unpackContainer(
+		const ByteArray& packet, Container<VType, Args...>& container,
+		bool cleanOld = true /*清除已有*/
+	)
 	{
 		uint16_t len = packet.readUInt16();
 		if constexpr (std::is_same_v<std::vector<VType>, std::remove_cvref_t<decltype(container)>>)
 		{
-			container.reserve(container.size() + len);
+			if (cleanOld)
+			{
+				container.clear();
+				container.reserve(len);
+			}
+			else
+			{
+				container.reserve(container.size() + len);
+			}
+		}
+		else if (std::is_same_v<std::list<VType>, std::remove_cvref_t<decltype(container)>>)
+		{
+			if (cleanOld)
+			{
+				container.clear();
+			}
 		}
 		for (int i = 0; i < len; ++i)
 		{
